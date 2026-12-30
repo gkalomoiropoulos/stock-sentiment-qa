@@ -1,0 +1,7 @@
+split	model	documents	gold_mentions	predictions	correct_tickers	correct_joint	ticker_precision_pct	ticker_recall_pct	matched_tone_accuracy_pct	joint_recall_pct
+case	baseline	9	9	9	9	9	100.0	100.0	100.0	100.0
+case	context	9	9	9	9	9	100.0	100.0	100.0	100.0
+development	baseline	33	33	32	32	28	100.0	97.0	87.5	84.8
+development	context	33	33	33	33	32	100.0	100.0	97.0	97.0
+evaluation	baseline	37	36	35	33	28	94.3	91.7	84.8	77.8
+evaluation	context	37	36	36	36	31	100.0	100.0	86.1	86.1
