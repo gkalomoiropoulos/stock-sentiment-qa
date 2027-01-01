@@ -3,9 +3,11 @@ import argparse
 from collections import Counter
 import csv
 from datetime import date, datetime
+import os
 from pathlib import Path
 import re
-import sqlite3
+
+import psycopg
 
 ROOT = Path(__file__).resolve().parent
 CUTOFF = date(2026, 3, 1)
@@ -91,6 +93,9 @@ def display(values):
 
 
 def build(out):
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise SystemExit("Set DATABASE_URL before running this script.")
     out.mkdir(parents=True, exist_ok=True)
     records = read_tsv(ROOT / "data/news.tsv")
     prices = read_tsv(ROOT / "data/tsla_prices.tsv")
@@ -98,27 +103,34 @@ def build(out):
     ids = {row["id"] for row in records}
     if len(ids) != len(records) or len({row["url"] for row in records}) != len(records):
         raise ValueError("News IDs and source URLs must be unique.")
-    with sqlite3.connect(out / "sentiment_qa.sqlite") as db:
-        db.execute("PRAGMA foreign_keys = ON")
-        db.executescript((ROOT / "schema.sql").read_text())
+    with psycopg.connect(database_url) as db, db.cursor() as cursor:
+        cursor.execute((ROOT / "schema.sql").read_text(encoding="utf-8"))
         review = []
         for row in records:
+            publication_date = date.fromisoformat(row["date"]) if row["date"] else None
+            timestamp = None
             if row["published_at"]:
                 timestamp = datetime.fromisoformat(row["published_at"])
-                if timestamp.utcoffset() is None or timestamp.date().isoformat() != row["date"]:
+                if timestamp.utcoffset() is None or timestamp.date() != publication_date:
                     raise ValueError(f"Invalid event timestamp: {row['id']}")
             split = assign_split(row)
             gold = labels_from(row["labels"])
             baseline = predict(row["headline"], False)
             contextual = predict(row["headline"], True)
-            db.execute("INSERT INTO news VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (row["id"], split, row["date"], row["published_at"], row["timestamp_type"],
-                        row["source"], row["topic"], row["headline"], row["syndication_key"], row["url"]))
-            db.executemany("INSERT INTO labels VALUES (?, ?, ?)",
-                           ((row["id"], ticker, tone) for ticker, tone in gold.items()))
+            cursor.execute(
+                "INSERT INTO news VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (row["id"], split, publication_date, timestamp, row["timestamp_type"],
+                 row["source"], row["topic"], row["headline"], row["syndication_key"], row["url"]),
+            )
+            cursor.executemany(
+                "INSERT INTO labels VALUES (%s, %s, %s)",
+                ((row["id"], ticker, tone) for ticker, tone in gold.items()),
+            )
             for model, result in (("baseline", baseline), ("context", contextual)):
-                db.executemany("INSERT INTO predictions VALUES (?, ?, ?, ?)",
-                               ((row["id"], model, ticker, tone) for ticker, tone in result.items()))
+                cursor.executemany(
+                    "INSERT INTO predictions VALUES (%s, %s, %s, %s)",
+                    ((row["id"], model, ticker, tone) for ticker, tone in result.items()),
+                )
             issue = "OK" if gold == contextual else "Review contextual prediction"
             if gold != baseline and gold == contextual:
                 issue = "Context corrected the baseline"
@@ -129,11 +141,14 @@ def build(out):
             review.append((row["id"], split, row["date"] or "Unknown date", row["source"],
                            row["headline"], display(gold), display(baseline), display(contextual),
                            issue, row["syndication_key"] or "NONE", row["url"]))
-        db.executemany("INSERT INTO prices VALUES (?, ?, ?, ?, ?, ?)",
-                       (tuple(row.values()) for row in prices))
+        cursor.executemany(
+            "INSERT INTO prices VALUES (%s, %s, %s, %s, %s, %s)",
+            ((date.fromisoformat(row["date"]), float(row["open"]), float(row["high"]),
+              float(row["low"]), float(row["close"]), row["source_url"]) for row in prices),
+        )
         for query, file in (("metrics.sql", "metrics.tsv"), ("case.sql", "case_summary.tsv")):
-            cursor = db.execute((ROOT / query).read_text())
-            write_tsv(out / file, [field[0] for field in cursor.description], cursor)
+            cursor.execute((ROOT / query).read_text(encoding="utf-8"))
+            write_tsv(out / file, [field.name for field in cursor.description], cursor)
     write_tsv(out / "SentimentQA_review.tsv",
               ("id", "split", "date", "source", "headline", "reference",
                "baseline", "context", "issue", "syndication_key", "url"), review, "ascii")

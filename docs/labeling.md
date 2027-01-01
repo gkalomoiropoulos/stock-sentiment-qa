@@ -1,6 +1,6 @@
 # Labeling and provenance
 
-The text column holds short, project-written paraphrases. Source URLs identify the original material. Tone labels apply to the statement in each paraphrase and only to the company indicated. An article can contain several angles, so a label for one statement should not be read as a label for the whole article.
+The `headline` column holds short, project-written paraphrases. Source URLs identify the original material. Tone labels apply to the statement in each paraphrase and only to the company indicated. An article can contain several angles, so a label for one statement should not be read as a label for the whole article.
 
 - **Positive** covers an explicit beat, growth, a favorable change, or a record in the highlighted business measure.
 - **Negative** covers a miss, deterioration, cost, restriction, or similar adverse change in the highlighted measure.

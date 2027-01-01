@@ -11,6 +11,7 @@ WITH case_rows AS (
     SELECT '2_one_per_story' AS stage, tone FROM ranked WHERE copy_number = 1
 )
 SELECT stage, COUNT(*) AS count,
-    SUM(tone = 1) AS positive, SUM(tone = 0) AS neutral, SUM(tone = -1) AS negative,
+    SUM((tone = 1)::integer) AS positive, SUM((tone = 0)::integer) AS neutral,
+    SUM((tone = -1)::integer) AS negative,
     ROUND(100.0 * AVG(tone), 1) AS net_tone_pct
 FROM stages GROUP BY stage ORDER BY stage;

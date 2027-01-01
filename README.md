@@ -1,6 +1,6 @@
 # Stock Sentiment QA
 
-A data quality case study for financial news. It checks which stocks a headline refers to, whether the tone is correct for each stock, and how syndicated articles change the overall reading. Python and SQLite run the checks. An MT5 panel lets a trader review the results on a chart.
+A data quality case study for financial news. It checks which stocks a headline refers to, whether the tone is correct for each stock, and how syndicated articles change the overall reading. Python and PostgreSQL run the checks. An MT5 panel lets a trader review the results on a chart.
 
 ## Case study: Tesla deliveries, 2 January 2026
 
@@ -25,17 +25,51 @@ Net tone is the share labeled positive minus the share labeled negative. The cal
 
 The baseline identifies the first known company name or ticker and counts directional words. The context rules recognize common product aliases, exclude matches such as a museum's Tesla coil, consider multiple tracked companies, and add simple finance phrases. One miss illustrates the limits: the context rules read that Tesla beat delivery expectations as neutral. The vocabulary needs a way to handle comparisons with expectations.
 
-The dataset contains **79 paraphrases of sourced material** about AAPL, NVDA and TSLA, including two negative controls. Original sources are linked in every row. The three groups contain 33 development documents, 37 evaluation documents and nine case-study documents. The date cutoff is 1 March 2026, apart from the separate Tesla case and one undated negative control assigned to evaluation. Records were curated and labeled during the same project. This is a retrospective QA exercise based on an intentionally selected sample. It has no independent second annotator or blind validation set.
+The dataset contains **79 paraphrases of sourced material** about AAPL, NVDA and TSLA, including two negative controls. Original sources are linked in every row. The three groups contain 33 development documents, 37 evaluation documents and nine case-study documents. The date cutoff is 1 March 2026, apart from the separate Tesla case and one undated negative control assigned to evaluation. I curated and labeled the records for this project. This is a retrospective QA exercise based on a small, intentionally selected sample. It has no independent second annotator or blind validation set.
 
 ## Run locally
 
-Requires Python 3.10+ and SQLite through the Python standard library. Run from the project directory:
+Requires Python 3.10 or later and Docker with Compose. Run these commands from the project directory.
 
-```bash
-python analyze.py
-```
+1. Copy `.env.example` to `.env`. Replace the placeholder password in both `POSTGRES_PASSWORD` and `DATABASE_URL` with the same local password. Use a URL safe password, or percent encode special characters in the connection URL.
+2. Start PostgreSQL 17 and install the Python dependency.
 
-This produces a SQLite database, SQL metrics by split, a case summary and an MT5 review file in `output/`. The SQL files can also run directly against the database. To rebuild the figure, install matplotlib and run `python plot_case.py`.
+   ```bash
+   docker compose up -d --wait
+   python -m pip install -r requirements.txt
+   ```
+
+3. Load `DATABASE_URL` into your shell. In Bash or zsh, run:
+
+   ```bash
+   set -a
+   . ./.env
+   set +a
+   ```
+
+   In PowerShell, run:
+
+   ```powershell
+   $env:DATABASE_URL = ((Get-Content .env | Select-String '^DATABASE_URL=').Line -replace '^DATABASE_URL=', '')
+   ```
+
+4. Rebuild the database tables and export the reports. Run the test to check the exact evaluation counts.
+
+   ```bash
+   python analyze.py
+   python -m unittest discover -s tests -v
+   ```
+
+Use a dedicated project database because the pipeline rebuilds its four tables on each run. The test uses a temporary schema. The generated metrics, Tesla case summary and MT5 review file are in `output/`. To rebuild the Tesla figure, install matplotlib and run `python plot_case.py`. Use `docker compose down` to stop PostgreSQL. The named volume retains its data.
+
+### SQL changes
+
+- Python inserts use psycopg’s `%s` placeholders and pass values separately.
+- The schema uses `DATE` and `TIMESTAMP WITH TIME ZONE`. Missing source dates and times become SQL `NULL`.
+- Price columns use `DOUBLE PRECISION` to match SQLite’s double precision storage.
+- The Tesla query casts each true or false comparison to an integer before summing it.
+- The existing metrics query works in PostgreSQL with the same arithmetic and rounding.
+- The original schema has no `AUTOINCREMENT` columns, so no identity column is needed.
 
 ## Review in MT5
 
@@ -44,7 +78,7 @@ This produces a SQLite database, SQL metrics by split, a case summary and an MT5
 3. Compile the EA in MetaEditor with **F7** and attach it to any chart. For an event marker, use a Tesla chart and set **TeslaBrokerSymbol** to the broker's exact symbol. The marker shows the event date in chart time. It does not show the publication minute.
 4. The panel starts in the Tesla case. Select **Previous** or **Next** to review sources. **All news** expands the list, and **Review flags** shows model errors, fixes and syndicated copies.
 
-Python and SQLite were tested. The MT5 source still needs a MetaEditor compile and chart test. The figure above was generated from the exported data.
+The MT5 source still needs a MetaEditor compile and chart test. The figure above was generated from the exported data.
 
 ## Related project
 
